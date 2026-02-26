@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>星际拓荒：数字引擎</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap');
+
+        body {
+            font-family: 'ZCOOL KuaiLe', sans-serif;
+            background: radial-gradient(circle at center, #1a0b2e 0%, #0d0514 100%);
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        /* 宇宙星空背景动效 */
+        .stars {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 0;
+            background-image: 
+                radial-gradient(2px 2px at 20px 30px, #ffffff, rgba(0,0,0,0)),
+                radial-gradient(2px 2px at 40px 70px, #ffffff, rgba(0,0,0,0)),
+                radial-gradient(2px 2px at 50px 160px, #ffffff, rgba(0,0,0,0)),
+                radial-gradient(2px 2px at 90px 40px, #ffffff, rgba(0,0,0,0)),
+                radial-gradient(2px 2px at 130px 80px, #ffffff, rgba(0,0,0,0));
+            background-repeat: repeat;
+            background-size: 200px 200px;
+            animation: twinkle 4s infinite alternate;
+        }
+
+        @keyframes twinkle {
+            0% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        /* 星球漂浮与发光 */
+        .planet {
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            animation: float 6s infinite ease-in-out;
+            cursor: pointer;
+        }
+        .planet:hover {
+            transform: scale(1.1);
+            filter: drop-shadow(0 0 20px rgba(255, 255, 255, 0.5));
+        }
+        .planet:nth-child(2) { animation-delay: -1s; }
+        .planet:nth-child(3) { animation-delay: -2s; }
+        .planet:nth-child(4) { animation-delay: -3s; }
+        .planet:nth-child(5) { animation-delay: -4s; }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-15px); }
+        }
+
+        /* 错误反馈抖动 */
+        .shake {
+            animation: shake-animation 0.4s ease-in-out;
+        }
+        @keyframes shake-animation {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+
+        /* 漏气动画 */
+        .leak-warning {
+            position: absolute;
+            color: #ffd700;
+            font-size: 1.2rem;
+            pointer-events: none;
+            animation: float-up-fade 1.5s forwards;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+            z-index: 50;
+        }
+        @keyframes float-up-fade {
+            0% { opacity: 1; transform: translateY(0) scale(1); }
+            100% { opacity: 0; transform: translateY(-40px) scale(1.2); }
+        }
+
+        /* 玻璃拟物面板 */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        /* 卡牌 3D 翻转动效 */
+        .perspective { perspective: 1000px; }
+        .preserve-3d { transform-style: preserve-3d; }
+        .backface-hidden { backface-visibility: hidden; }
+        .rotate-y-180 { transform: rotateY(180deg); }
+        .flip-transition { transition: transform 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        
+        /* 按钮扫光特效 */
+        @keyframes shimmer {
+            100% { transform: translateX(100%) skewX(-12deg); }
+        }
+        
+        /* SSR 卡牌呼吸发光 */
+        @keyframes ssr-glow {
+            0%, 100% { box-shadow: 0 0 20px #fbbf24, inset 0 0 20px #fbbf24; }
+            50% { box-shadow: 0 0 40px #f59e0b, inset 0 0 40px #f59e0b; }
+        }
+        .ssr-card { animation: ssr-glow 2s infinite; border: 2px solid #fbbf24; }
+
+        canvas#fx-canvas {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body class="text-white w-full h-screen flex flex-col items-center justify-center select-none">
+
+    <div class="stars"></div>
+    <canvas id="fx-canvas"></canvas>
+
+    <!-- 全局 HUD -->
+    <div id="hud" class="fixed top-4 left-4 right-4 flex justify-between items-start z-40">
+        <div class="glass-panel px-4 py-2 rounded-2xl flex items-center gap-2">
+            <span class="text-2xl">⭐</span>
+            <span id="star-coins" class="text-xl text-yellow-300 font-bold tracking-wider">0</span>
+        </div>
+        <div class="glass-panel px-4 py-2 rounded-2xl flex items-center gap-2">
+            <span class="text-sm text-blue-200">航线评级</span>
+            <div id="streak-indicator" class="flex gap-1">
+                <div class="w-3 h-3 rounded-full bg-slate-600"></div>
+                <div class="w-3 h-3 rounded-full bg-slate-600"></div>
+                <div class="w-3 h-3 rounded-full bg-slate-600"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 视图容器 -->
+    <div id="app" class="relative z-10 w-full max-w-4xl h-full flex items-center justify-center p-4">
+        
+        <!-- 主菜单 (宇宙地图) -->
+        <div id="view-menu" class="w-full flex flex-col items-center">
+            <h1 class="text-5xl md:text-6xl mb-12 text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-400 drop-shadow-lg text-center">
+                星际拓荒：数字引擎
+            </h1>
+            
+            <div class="flex flex-wrap justify-center gap-6 md:gap-12">
+                <!-- 1. 滴答星 -->
+                <div class="planet flex flex-col items-center gap-3" onclick="Game.loadLevel('planet-ticktock')">
+                    <div class="w-24 h-24 md:w-32 md:h-32 rounded-full bg-gradient-to-br from-blue-400 to-indigo-600 flex items-center justify-center shadow-[0_0_30px_rgba(96,165,250,0.6)] border-4 border-blue-300">
+                        <span class="text-5xl">⏱️</span>
+                    </div>
+                    <span class="text-xl bg-slate-800/80 px-4 py-1 rounded-full border border-slate-600">1. 滴答星</span>
+                </div>
+
+                <!-- 2. 矿石星 (已解锁) -->
+                <div class="planet flex flex-col items-center gap-3" onclick="Game.loadLevel('planet-ore')">
+                    <div class="w-24 h-24 md:w-32 md:h-32 rounded-full bg-gradient-to-br from-orange-400 to-red-600 flex items-center justify-center shadow-[0_0_30px_rgba(249,115,22,0.6)] border-4 border-orange-300">
+                        <span class="text-5xl">💎</span>
+                    </div>
+                    <span class="text-xl bg-slate-800/80 px-4 py-1 rounded-full border border-slate-600">2. 矿石星</span>
+                </div>
+                
+                <!-- 3. 巨兽农场 (已解锁) -->
+                <div class="planet flex flex-col items-center gap-3" onclick="Game.loadLevel('planet-farm')">
+                    <div class="w-24 h-24 md:w-32 md:h-32 rounded-full bg-gradient-to-br from-green-400 to-emerald-700 flex items-center justify-center shadow-[0_0_30px_rgba(52,211,153,0.6)] border-4 border-emerald-300">
+                        <span class="text-5xl">🦕</span>
+                    </div>
+                    <span class="text-xl bg-slate-800/80 px-4 py-1 rounded-full border border-slate-600">3. 巨兽农场</span>
+                </div>
+
+                <!-- 4/5星球保持锁定状态 -->
+            </div>
+
+            <!-- 抽卡入口按钮 -->
+            <div class="mt-12">
+                <button onclick="Game.showGacha()" class="group relative px-8 py-4 bg-gradient-to-r from-purple-600 to-pink-600 rounded-2xl font-bold text-2xl shadow-[0_6px_0_#831843] active:translate-y-2 active:shadow-none transition-all overflow-hidden border-2 border-pink-300">
+                    <div class="absolute inset-0 bg-white/20 w-full transform -skew-x-12 -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
+                    <span class="relative z-10">🌌 星际图鉴 (10⭐/次)</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 关卡容器 -->
+        <div id="view-level" class="hidden w-full max-w-2xl glass-panel rounded-3xl p-6 md:p-10 flex flex-col">
+            <div class="flex justify-between items-center mb-6 border-b border-white/20 pb-4">
+                <h2 id="level-title" class="text-3xl text-cyan-300">关卡名称</h2>
+                <button onclick="Game.showMenu()" class="bg-white/10 hover:bg-white/20 px-4 py-2 rounded-xl transition-colors">
+                    🔙 返回星图
+                </button>
+            </div>
+            
+            <div id="level-content" class="flex-1 flex flex-col items-center justify-center min-h-[300px]">
+                <!-- 动态注入关卡内容 -->
+            </div>
+        </div>
+
+        <!-- 图鉴/抽卡容器 -->
+        <div id="view-gacha" class="hidden w-full max-w-4xl h-[80vh] glass-panel rounded-3xl p-6 md:p-10 flex flex-col">
+            <div class="flex justify-between items-center mb-6 border-b border-white/20 pb-4">
+                <h2 class="text-3xl text-pink-300">🃏 星际图鉴馆</h2>
+                <div class="flex gap-4">
+                    <button onclick="Game.pullCard()" class="bg-gradient-to-r from-yellow-500 to-orange-500 hover:brightness-110 px-6 py-2 rounded-xl transition-all font-bold shadow-[0_4px_0_#9a3412] active:translate-y-1 active:shadow-none">
+                        召唤引擎卡片 (-10⭐)
+                    </button>
+                    <button onclick="Game.showMenu()" class="bg-white/10 hover:bg-white/20 px-4 py-2 rounded-xl transition-colors">
+                        🔙 返回星图
+                    </button>
+                </div>
+            </div>
+            
+            <!-- 已收集卡牌展示区 -->
+            <div id="collection-grid" class="flex-1 overflow-y-auto grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 p-2 custom-scrollbar">
+                <!-- 动态生成收集的卡牌 -->
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 抽卡揭晓模态框 -->
+    <div id="gacha-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
+        <div class="perspective w-64 h-96 cursor-pointer" onclick="Game.revealCard()">
+            <div id="gacha-card-inner" class="w-full h-full relative preserve-3d flip-transition">
+                <!-- 卡背 -->
+                <div class="absolute w-full h-full backface-hidden bg-gradient-to-br from-indigo-800 to-purple-900 rounded-2xl border-4 border-indigo-400 flex flex-col items-center justify-center shadow-[0_0_30px_rgba(79,70,229,0.5)]">
+                    <span class="text-6xl animate-pulse mb-4">🌌</span>
+                    <p class="text-indigo-300 font-bold tracking-widest bg-black/40 px-4 py-1 rounded-full text-sm">点击翻开</p>
+                </div>
+                <!-- 卡面 (动态生成) -->
+                <div id="gacha-card-face" class="absolute w-full h-full backface-hidden rotate-y-180 bg-slate-800 rounded-2xl flex flex-col items-center p-4">
+                    <!-- 内容由 JS 填充 -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Web Audio & Game Logic -->
+    <script>
+        // --- 1. 全局音效系统 (Web Audio API) ---
+        const AudioSys = {
+            ctx: null,
+            init() {
+                if (!this.ctx) {
+                    window.AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if(this.ctx.state === 'suspended') this.ctx.resume();
+            },
+            // 物理碰撞/吸附音效 (用于拖拽装载)
+            playTick() {
+                this.init();
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, t);
+                osc.frequency.exponentialRampToValueAtTime(100, t + 0.1);
+                gain.gain.setValueAtTime(0, t);
+                gain.gain.linearRampToValueAtTime(0.1, t + 0.01);
+                gain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(t);
+                osc.stop(t + 0.1);
+            },
+            // 正向反馈：清脆上扬音阶
+            playSuccess() {
+                this.init();
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(440, t); // A4
+                osc.frequency.exponentialRampToValueAtTime(880, t + 0.1); // 快速滑向A5
+                
+                gain.gain.setValueAtTime(0, t);
+                gain.gain.linearRampToValueAtTime(0.3, t + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.01, t + 0.5);
+                
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(t);
+                osc.stop(t + 0.5);
+            },
+            // 负向反馈：温和弹性的"噗噗"声 (避免刺耳警告)
+            playFail() {
+                this.init();
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(200, t);
+                osc.frequency.exponentialRampToValueAtTime(100, t + 0.2); // 音调低迷滑落
+                
+                gain.gain.setValueAtTime(0, t);
+                gain.gain.linearRampToValueAtTime(0.3, t + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
+                
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(t);
+                osc.stop(t + 0.3);
+            },
+            // 抽卡揭晓琶音音效
+            playReveal(rarity) {
+                this.init();
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                
+                osc.type = rarity === 'SSR' ? 'square' : 'sine';
+                
+                // 上升琶音效果
+                osc.frequency.setValueAtTime(440, t); // A4
+                osc.frequency.setValueAtTime(554.37, t + 0.1); // C#5
+                osc.frequency.setValueAtTime(659.25, t + 0.2); // E5
+                if(rarity === 'SSR') {
+                    osc.frequency.setValueAtTime(880, t + 0.3); // A5
+                    osc.frequency.setValueAtTime(1108.73, t + 0.4); // C#6
+                }
+                
+                gain.gain.setValueAtTime(0, t);
+                gain.gain.linearRampToValueAtTime(0.2, t + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.01, t + (rarity === 'SSR' ? 1.0 : 0.6));
+                
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(t);
+                osc.stop(t + (rarity === 'SSR' ? 1.0 : 0.6));
+            }
+        };
+
+        // --- 2. 粒子动效引擎 (Canvas Confetti) ---
+        const FX = {
+            canvas: document.getElementById('fx-canvas'),
+            ctx: document.getElementById('fx-canvas').getContext('2d'),
+            particles: [],
+            animFrame: null,
+            
+            init() {
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+                this.loop();
+            },
+            resize() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+            },
+            fireConfetti() {
+                const colors = ['#4ade80', '#38bdf8', '#facc15', '#e879f9'];
+                for(let i=0; i<60; i++) {
+                    this.particles.push({
+                        x: this.canvas.width / 2,
+                        y: this.canvas.height / 2,
+                        vx: (Math.random() - 0.5) * 20,
+                        vy: (Math.random() - 1) * 20 - 5,
+                        size: Math.random() * 8 + 4,
+                        color: colors[Math.floor(Math.random() * colors.length)],
+                        life: 1,
+                        decay: Math.random() * 0.02 + 0.01
+                    });
+                }
+            },
+            loop() {
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                for(let i = this.particles.length - 1; i >= 0; i--) {
+                    let p = this.particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.5; // Gravity
+                    p.life -= p.decay;
+                    
+                    this.ctx.globalAlpha = Math.max(0, p.life);
+                    this.ctx.fillStyle = p.color;
+                    this.ctx.beginPath();
+                    this.ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    if(p.life <= 0) this.particles.splice(i, 1);
+                }
+                this.ctx.globalAlpha = 1;
+                this.animFrame = requestAnimationFrame(() => this.loop());
+            },
+            showLeak(x, y) {
+                const el = document.createElement('div');
+                el.className = 'leak-warning';
+                el.innerText = '💨 偏离航线！';
+                el.style.left = x + 'px';
+                el.style.top = y + 'px';
+                document.body.appendChild(el);
+                setTimeout(() => el.remove(), 1500);
+            }
+        };
+
+        // --- 3. 全局游戏状态管理器 ---
+        const Game = {
+            state: {
+                coins: 50, // 初始测试资金 (可抽5次)
+                streak: 0,
+                unlockedCards: []
+            },
+            levels: {}, // 关卡库注册点
+            
+            // 游戏化卡牌数据库
+            cardDB: [
+                { id: 1, name: "滴答时钟兽", rarity: "R", color: "from-blue-400 to-blue-600", desc: "掌握时间的基本流动，滴答滴答", icon: "⏱️" },
+                { id: 2, name: "除法矿工", rarity: "R", color: "from-orange-400 to-orange-600", desc: "总能把矿石平均分配，从不出错", icon: "💎" },
+                { id: 3, name: "倍数腕龙", rarity: "SR", color: "from-purple-400 to-purple-600", desc: "身高是其他恐龙的3倍", icon: "🦕" },
+                { id: 4, name: "算盘古神", rarity: "SSR", color: "from-yellow-300 to-yellow-600", desc: "大数宇宙的绝对主宰，拨动命运", icon: "🧮" },
+                { id: 5, name: "竖式火箭", rarity: "SR", color: "from-red-400 to-red-600", desc: "满十进一，一飞冲天！", icon: "🚀" }
+            ],
+            
+            currentPull: null, // 当前抽中的缓冲卡牌
+            
+            init() {
+                FX.init();
+                // 首次点击初始化音频
+                document.body.addEventListener('click', () => AudioSys.init(), {once: true});
+            },
+
+            updateHUD() {
+                document.getElementById('star-coins').innerText = this.state.coins;
+                const indicators = document.querySelectorAll('#streak-indicator div');
+                indicators.forEach((ind, idx) => {
+                    if(idx < this.state.streak) {
+                        ind.className = 'w-3 h-3 rounded-full bg-green-400 shadow-[0_0_8px_#4ade80]';
+                    } else {
+                        ind.className = 'w-3 h-3 rounded-full bg-slate-600';
+                    }
+                });
+            },
+
+            showMenu() {
+                document.getElementById('view-level').classList.add('hidden');
+                document.getElementById('view-gacha').classList.add('hidden');
+                document.getElementById('view-menu').classList.remove('hidden');
+            },
+
+            showGacha() {
+                document.getElementById('view-menu').classList.add('hidden');
+                document.getElementById('view-gacha').classList.remove('hidden');
+                this.renderCollection();
+            },
+
+            loadLevel(levelId) {
+                const levelData = this.levels[levelId];
+                if(!levelData) return;
+                
+                document.getElementById('view-menu').classList.add('hidden');
+                const levelView = document.getElementById('view-level');
+                levelView.classList.remove('hidden');
+                
+                document.getElementById('level-title').innerText = levelData.title;
+                const content = document.getElementById('level-content');
+                content.innerHTML = ''; // 清空上一关
+                
+                // 挂载关卡组件
+                levelData.mount(content);
+            },
+
+            handleAnswer(isCorrect, targetElement) {
+                if(isCorrect) {
+                    this.state.coins += 10;
+                    this.state.streak = Math.min(3, this.state.streak + 1);
+                    AudioSys.playSuccess();
+                    FX.fireConfetti();
+                    
+                    // 动态难度：连续答对可以变身闪亮模式等 (预留)
+                    targetElement.classList.add('bg-green-500', 'border-green-300');
+                    setTimeout(() => {
+                        Game.showMenu(); // 演示：答对后返回菜单
+                    }, 2000);
+                } else {
+                    this.state.streak = 0;
+                    AudioSys.playFail();
+                    
+                    // 视觉负反馈：温和抖动和漏气，拒绝红叉
+                    targetElement.classList.add('shake');
+                    const rect = targetElement.getBoundingClientRect();
+                    FX.showLeak(rect.left + rect.width/2 - 40, rect.top - 20);
+                    
+                    setTimeout(() => {
+                        targetElement.classList.remove('shake');
+                    }, 400);
+                }
+                this.updateHUD();
+            },
+
+            // --- 抽卡系统核心逻辑 ---
+            pullCard() {
+                if(this.state.coins < 10) {
+                    // 金币不足：UI抖动负反馈
+                    const coinHud = document.getElementById('star-coins').parentElement;
+                    coinHud.classList.add('shake');
+                    AudioSys.playFail();
+                    setTimeout(() => coinHud.classList.remove('shake'), 400);
+                    return;
+                }
+                
+                // 扣费
+                this.state.coins -= 10;
+                this.updateHUD();
+                
+                // RNG 权重抽取 (SSR: 10%, SR: 30%, R: 60%)
+                const rand = Math.random();
+                let rarityPool = "R";
+                if(rand < 0.1) rarityPool = "SSR";
+                else if(rand < 0.4) rarityPool = "SR";
+                
+                const possibleCards = this.cardDB.filter(c => c.rarity === rarityPool);
+                this.currentPull = possibleCards[Math.floor(Math.random() * possibleCards.length)];
+                
+                // 初始化模态框（卡牌背面朝上）
+                const modal = document.getElementById('gacha-modal');
+                const inner = document.getElementById('gacha-card-inner');
+                inner.classList.remove('rotate-y-180');
+                modal.classList.remove('hidden');
+            },
+
+            revealCard() {
+                const inner = document.getElementById('gacha-card-inner');
+                if (inner.classList.contains('rotate-y-180')) {
+                    // 再次点击：关闭模态框，刷新图鉴
+                    document.getElementById('gacha-modal').classList.add('hidden');
+                    this.renderCollection();
+                    return;
+                }
+                
+                // 绘制卡面结构
+                const face = document.getElementById('gacha-card-face');
+                const card = this.currentPull;
+                const isSSR = card.rarity === 'SSR';
+                
+                face.className = `absolute w-full h-full backface-hidden rotate-y-180 rounded-2xl flex flex-col items-center p-4 bg-gradient-to-b ${card.color} ${isSSR ? 'ssr-card' : 'border-4 border-white/20'}`;
+                face.innerHTML = `
+                    <div class="w-full flex justify-between items-start mb-4 text-white font-bold text-2xl drop-shadow-md">
+                        <span>${card.rarity}</span>
+                        <span>⭐</span>
+                    </div>
+                    <div class="text-[5rem] my-auto drop-shadow-lg filter group-hover:brightness-125">${card.icon}</div>
+                    <h3 class="text-2xl font-bold text-white mb-2 drop-shadow-md text-center w-full">${card.name}</h3>
+                    <div class="bg-black/40 w-full p-3 rounded-xl text-sm text-center text-white/90 border border-white/20">
+                        ${card.desc}
+                    </div>
+                `;
+
+                // 触发 3D 翻转
+                inner.classList.add('rotate-y-180');
+                
+                // 反馈矩阵触发
+                AudioSys.playReveal(card.rarity);
+                if (isSSR) {
+                    FX.fireConfetti();
+                    setTimeout(() => FX.fireConfetti(), 300); // SSR 双重爆点
+                }
+
+                // 登记存档
+                if (!this.state.unlockedCards.includes(card.id)) {
+                    this.state.unlockedCards.push(card.id);
+                }
+            },
+
+            renderCollection() {
+                const grid = document.getElementById('collection-grid');
+                grid.innerHTML = '';
+                
+                this.cardDB.forEach(card => {
+                    const isUnlocked = this.state.unlockedCards.includes(card.id);
+                    const el = document.createElement('div');
+                    
+                    if (isUnlocked) {
+                        el.className = `h-48 rounded-2xl p-4 flex flex-col items-center justify-center bg-gradient-to-b ${card.color} border-2 border-white/20 shadow-lg relative overflow-hidden transition hover:scale-105 cursor-pointer`;
+                        if(card.rarity === 'SSR') el.classList.add('ssr-card');
+                        el.innerHTML = `
+                            <span class="absolute top-2 left-2 font-black text-white/80 bg-black/20 px-2 rounded">${card.rarity}</span>
+                            <span class="text-5xl mb-2 drop-shadow-md">${card.icon}</span>
+                            <span class="text-md font-bold text-white text-center drop-shadow-md leading-tight">${card.name}</span>
+                        `;
+                    } else {
+                        el.className = `h-48 rounded-2xl p-4 flex flex-col items-center justify-center bg-slate-800/80 border-2 border-slate-600 border-dashed opacity-50`;
+                        el.innerHTML = `
+                            <span class="text-4xl text-slate-600 mb-2 filter grayscale">🔒</span>
+                            <span class="text-xs text-slate-400 font-bold tracking-wider">未解锁</span>
+                        `;
+                    }
+                    grid.appendChild(el);
+                });
+            }
+        };
+
+        // --- 4. 阶段二：注入第一关 (滴答星) - 动态随机版 ---
+        Game.levels['planet-ticktock'] = {
+            title: "⏱️ 滴答星：修复时间引擎",
+            mount(container) {
+                // 题库池与随机算法
+                const movies = ["《神奇的宇宙》", "《黑洞探秘》", "《火星救援》", "《星际穿越》", "《超时空接触》"];
+                const movie = movies[Math.floor(Math.random() * movies.length)];
+                
+                // 随机生成 10 到 55 分钟的电影时长 (必须是5的倍数配合拨盘)
+                const targetValue = Math.floor(Math.random() * 10 + 2) * 5; 
+                
+                // 随机生成开始时间
+                const startHour = Math.floor(Math.random() * 12) + 1;
+                const startMin = Math.floor(Math.random() * 12) * 5;
+                
+                // 计算结束时间
+                let endHour = startHour + Math.floor((startMin + targetValue) / 60);
+                const endMin = (startMin + targetValue) % 60;
+                if(endHour > 12) endHour -= 12; // 简单的12小时制转换
+                
+                const formatTime = (h, m) => `${h}:${m < 10 ? '0'+m : m}`;
+                const timeString = `下午 ${formatTime(startHour, startMin)} - ${formatTime(endHour, endMin)}`;
+
+                let currentValue = 0; // 玩家每次进来初始归零
+
+                const html = `
+                    <div class="text-center w-full">
+                        <p class="text-xl md:text-2xl mb-8 leading-relaxed">
+                            太空影院正放映 <span class="text-yellow-300 font-bold">${movie}</span><br>
+                            放映时间：<span class="text-cyan-300 font-mono">${timeString}</span><br>
+                            引擎需要注入等量的 <b>时间能量(分钟)</b> 才能启动！
+                        </p>
+                        
+                        <div class="flex items-center justify-center gap-6 mb-10">
+                            <button id="btn-sub" class="w-16 h-16 rounded-full bg-slate-700 text-3xl shadow-[inset_0_-4px_0_rgba(0,0,0,0.5)] active:translate-y-1 active:shadow-none hover:bg-slate-600 transition-all">-</button>
+                            
+                            <div class="w-40 h-32 glass-panel rounded-2xl flex items-center justify-center bg-slate-900 border-4 border-slate-600 relative overflow-hidden">
+                                <div class="absolute inset-0 opacity-20 bg-[repeating-linear-gradient(0deg,transparent,transparent_2px,#000_2px,#000_4px)]"></div>
+                                <span id="time-display" class="text-6xl text-cyan-400 font-mono tracking-tighter drop-shadow-[0_0_10px_rgba(34,211,238,0.8)] z-10">${currentValue}</span>
+                            </div>
+                            
+                            <button id="btn-add" class="w-16 h-16 rounded-full bg-slate-700 text-3xl shadow-[inset_0_-4px_0_rgba(0,0,0,0.5)] active:translate-y-1 active:shadow-none hover:bg-slate-600 transition-all">+</button>
+                        </div>
+                        
+                        <button id="btn-submit" class="text-2xl bg-gradient-to-r from-blue-500 to-indigo-600 px-12 py-4 rounded-full font-bold shadow-[0_6px_0_#312e81] active:translate-y-2 active:shadow-none transition-all hover:brightness-110">
+                            🚀 注入能量
+                        </button>
+                    </div>
+                `;
+                container.innerHTML = html;
+
+                const display = container.querySelector('#time-display');
+                const btnSub = container.querySelector('#btn-sub');
+                const btnAdd = container.querySelector('#btn-add');
+                const btnSubmit = container.querySelector('#btn-submit');
+
+                const updateDisplay = () => { display.innerText = currentValue; AudioSys.init(); };
+
+                btnSub.onclick = () => { if(currentValue > 0) { currentValue -= 5; updateDisplay(); } };
+                btnAdd.onclick = () => { if(currentValue < 90) { currentValue += 5; updateDisplay(); } }; // 提高上限
+                
+                btnSubmit.onclick = function() {
+                    const isCorrect = (currentValue === targetValue);
+                    Game.handleAnswer(isCorrect, this);
+                };
+            }
+        };
+
+        // --- 5. 阶段二：注入第二关 (矿石星) - 动态余数生成版 ---
+        Game.levels['planet-ore'] = {
+            title: "💎 矿石星：能量装载",
+            mount(container) {
+                // 动态生成有余数的除法题目
+                const capacities = [3, 4, 5]; // 货舱容量池
+                const capacity = capacities[Math.floor(Math.random() * capacities.length)];
+                
+                const q = Math.floor(Math.random() * 3) + 2; // 生成 2 到 4 满舱
+                const r = Math.floor(Math.random() * (capacity - 1)) + 1; // 必须有余数 (1 到 capacity-1)
+                
+                const totalOres = capacity * q + r; // 反向计算总矿石数
+                const bayCount = q + 2; // 动态生成足够的货舱（留出1到2个多余的坑位迷惑玩家）
+
+                const html = `
+                    <div class="text-center w-full flex flex-col items-center select-none touch-none">
+                        <p class="text-lg md:text-xl mb-4 leading-relaxed">
+                            开采了 <span class="text-yellow-300 font-bold text-2xl">${totalOres}</span> 块紫水晶能量矿。<br>
+                            每个货舱最多装 <span class="text-cyan-300 font-bold text-2xl">${capacity}</span> 块，装满为止。<br>
+                            <span class="text-sm text-slate-300">(请拖拽紫水晶到货舱中分配，并填写装载报告)</span>
+                        </p>
+                        
+                        <div id="bays" class="flex gap-2 md:gap-4 mb-6 w-full justify-center flex-wrap">
+                            ${Array.from({length: bayCount}, (_, i) => `
+                                <div class="bay w-16 h-24 md:w-20 md:h-28 border-2 border-dashed border-slate-400 bg-slate-800/50 rounded-xl flex flex-wrap content-start p-1 gap-1 relative transition-colors" data-bay="${i+1}">
+                                    <div class="absolute -bottom-6 w-full left-0 text-center text-xs text-slate-400">舱 ${i+1}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <div id="mine-area" class="w-full max-w-md min-h-[100px] border-2 border-indigo-500/30 bg-indigo-900/20 rounded-2xl p-4 flex flex-wrap gap-2 justify-center mb-10 transition-colors">
+                        </div>
+
+                        <div class="flex items-center justify-center gap-2 md:gap-3 text-xl md:text-2xl font-bold bg-slate-900/80 px-4 py-4 rounded-2xl border-2 border-slate-600 mb-6 flex-wrap">
+                            <span class="text-white">${totalOres} ÷ ${capacity} =</span>
+                            <input type="number" id="input-q" class="w-14 h-12 bg-slate-700 border-b-4 border-slate-500 text-center text-cyan-300 rounded-lg outline-none focus:border-cyan-400 focus:bg-slate-600 transition-colors" min="0" max="10">
+                            <span class="text-base text-slate-400">舱</span>
+                            <span class="text-slate-400 mx-1">......</span>
+                            <input type="number" id="input-r" class="w-14 h-12 bg-slate-700 border-b-4 border-slate-500 text-center text-pink-300 rounded-lg outline-none focus:border-pink-400 focus:bg-slate-600 transition-colors" min="0" max="10">
+                            <span class="text-base text-slate-400">块</span>
+                        </div>
+
+                        <button id="btn-submit" class="text-xl bg-gradient-to-r from-orange-500 to-red-600 px-10 py-3 rounded-full font-bold shadow-[0_6px_0_#7f1d1d] active:translate-y-2 active:shadow-none transition-all hover:brightness-110">
+                            🚀 提交报告
+                        </button>
+                    </div>
+                `;
+                container.innerHTML = html;
+
+                const mineArea = container.querySelector('#mine-area');
+                const bays = container.querySelectorAll('.bay');
+                const btnSubmit = container.querySelector('#btn-submit'); // 修复：正确选取并定义 btnSubmit 按钮元素
+                
+                for(let i=0; i<totalOres; i++) {
+                    const crystal = document.createElement('div');
+                    crystal.className = 'w-6 h-8 bg-gradient-to-br from-fuchsia-400 to-purple-600 shadow-[0_0_8px_#c026d3] cursor-grab crystal-item touch-none relative z-10 hover:brightness-125';
+                    crystal.style.clipPath = 'polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)';
+                    mineArea.appendChild(crystal);
+                    crystal.addEventListener('pointerdown', startDrag);
+                }
+
+                let draggedEl = null; let startX, startY;
+
+                function startDrag(e) {
+                    draggedEl = e.target;
+                    draggedEl.classList.add('opacity-80', 'scale-110', 'z-50', 'cursor-grabbing');
+                    draggedEl.classList.remove('cursor-grab');
+                    draggedEl.setPointerCapture(e.pointerId);
+                    startX = e.clientX; startY = e.clientY;
+                    draggedEl.style.transform = `translate(0px, 0px)`;
+                    draggedEl.style.transition = 'none';
+                    draggedEl.addEventListener('pointermove', onDrag);
+                    draggedEl.addEventListener('pointerup', endDrag);
+                }
+
+                function onDrag(e) {
+                    if(!draggedEl) return;
+                    draggedEl.style.transform = `translate(${e.clientX - startX}px, ${e.clientY - startY}px)`;
+                }
+
+                function endDrag(e) {
+                    if(!draggedEl) return;
+                    draggedEl.removeEventListener('pointermove', onDrag);
+                    draggedEl.removeEventListener('pointerup', endDrag);
+                    draggedEl.releasePointerCapture(e.pointerId);
+                    draggedEl.classList.remove('opacity-80', 'scale-110', 'z-50', 'cursor-grabbing');
+                    draggedEl.classList.add('cursor-grab');
+                    
+                    const rect = draggedEl.getBoundingClientRect();
+                    const centerX = rect.left + rect.width / 2;
+                    const centerY = rect.top + rect.height / 2;
+                    let dropped = false;
+                    
+                    for(let bay of bays) {
+                        const bayRect = bay.getBoundingClientRect();
+                        if(centerX > bayRect.left && centerX < bayRect.right && centerY > bayRect.top && centerY < bayRect.bottom) {
+                            if(bay.querySelectorAll('.crystal-item').length < capacity) {
+                                bay.appendChild(draggedEl);
+                                bay.classList.add('bg-slate-700/80');
+                                setTimeout(() => bay.classList.remove('bg-slate-700/80'), 200);
+                                AudioSys.playTick();
+                                dropped = true;
+                            } else {
+                                bay.classList.add('shake', 'border-red-400');
+                                AudioSys.playFail();
+                                setTimeout(() => bay.classList.remove('shake', 'border-red-400'), 400);
+                            }
+                            break;
+                        }
+                    }
+                    
+                    if(!dropped) {
+                        const mineRect = mineArea.getBoundingClientRect();
+                        if(centerX > mineRect.left && centerX < mineRect.right && centerY > mineRect.top && centerY < mineRect.bottom) {
+                            mineArea.appendChild(draggedEl);
+                            AudioSys.playTick();
+                            dropped = true;
+                        }
+                    }
+
+                    draggedEl.style.transition = 'transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+                    draggedEl.style.transform = 'translate(0px, 0px)';
+                    setTimeout(() => { if(draggedEl) draggedEl.style.transition = ''; }, 200);
+                    draggedEl = null;
+                }
+
+                btnSubmit.onclick = function() {
+                    const ansQ = parseInt(container.querySelector('#input-q').value);
+                    const ansR = parseInt(container.querySelector('#input-r').value);
+                    const isCorrect = (ansQ === q && ansR === r);
+                    Game.handleAnswer(isCorrect, this);
+                };
+            }
+        };
+
+        // --- 6. 阶段二：注入第三关 (巨兽农场) - 动态生物倍数版 ---
+        Game.levels['planet-farm'] = {
+            title: "🦕 巨兽农场：倍增光线",
+            mount(container) {
+                // 题库池与随机生成
+                const beasts = [
+                    { icon: '🦕', name: '腕龙', food: '能量树叶', targetIcon: '🦕' },
+                    { icon: '🦍', name: '太空巨猿', food: '高能香蕉', targetIcon: '🦍' },
+                    { icon: '🦖', name: '霸王龙', food: '合成鲜肉', targetIcon: '🦖' },
+                    { icon: '🐘', name: '猛犸象', food: '星际干草', targetIcon: '🐘' }
+                ];
+                const beast = beasts[Math.floor(Math.random() * beasts.length)];
+                
+                const baseValue = Math.floor(Math.random() * 6) + 2; // 幼崽食量: 2 到 7
+                const multiplier = Math.floor(Math.random() * 7) + 2; // 倍数: 2 到 8
+                const targetValue = baseValue * multiplier; // 成年食量
+                const maxMultiplier = 9;
+
+                const html = `
+                    <div class="text-center w-full flex flex-col items-center select-none">
+                        <p class="text-lg md:text-xl mb-6 leading-relaxed bg-slate-800/60 p-4 rounded-xl border border-slate-600">
+                            幼体${beast.name}每天需进食 <span class="text-green-400 font-bold text-2xl">${baseValue}</span> 吨${beast.food}。<br>
+                            成年${beast.name}每天需进食 <span class="text-pink-400 font-bold text-2xl">${targetValue}</span> 吨${beast.food}。<br>
+                            请拖动光线滑块，找出成年${beast.name}是幼体的 <span class="text-yellow-300 font-bold">几倍</span>？
+                        </p>
+                        
+                        <div class="relative w-full max-w-lg h-56 bg-slate-900 border-4 border-slate-600 rounded-3xl mb-8 overflow-hidden flex items-end justify-center pb-4 shadow-[inset_0_0_40px_rgba(0,0,0,0.8)]">
+                            <div class="absolute inset-0 opacity-20 bg-[linear-gradient(rgba(255,255,255,0.1)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.1)_1px,transparent_1px)] bg-[size:20px_20px]"></div>
+                            
+                            <div class="absolute bottom-4 text-[10rem] opacity-20 filter grayscale blur-[2px] transform origin-bottom" style="transform: scale(${1 + (multiplier - 1) * 0.2});">
+                                ${beast.targetIcon}
+                            </div>
+                            
+                            <div id="grow-dino" class="absolute bottom-4 text-6xl transform origin-bottom transition-transform duration-100 ease-out filter drop-shadow-[0_0_15px_rgba(74,222,128,0.8)]">
+                                ${beast.icon}
+                            </div>
+                            
+                            <div class="absolute top-4 left-4 glass-panel px-3 py-1 rounded-lg text-left text-sm z-10">
+                                <div class="text-slate-400">当前体型: <span id="current-multi" class="text-white font-bold text-lg">1</span> 倍</div>
+                                <div class="text-slate-400">食量: <span id="current-weight" class="text-green-400 font-bold text-lg">${baseValue}</span> 吨</div>
+                            </div>
+                        </div>
+
+                        <div class="w-full max-w-md flex items-center gap-4 mb-8 bg-slate-800/80 p-4 rounded-2xl border-2 border-emerald-500/30">
+                            <span class="text-xl">1x</span>
+                            <input type="range" id="multiplier-slider" min="1" max="${maxMultiplier}" value="1" 
+                                class="flex-1 h-3 bg-slate-700 rounded-lg appearance-none cursor-pointer outline-none accent-emerald-500 hover:accent-emerald-400 transition-all">
+                            <span class="text-xl">9x</span>
+                        </div>
+
+                        <div class="flex items-center justify-center gap-3 text-2xl font-bold bg-slate-900/80 px-6 py-4 rounded-2xl border-2 border-slate-600 mb-6">
+                            <span class="text-pink-400">${targetValue}</span>
+                            <span class="text-white">÷</span>
+                            <span class="text-green-400">${baseValue}</span>
+                            <span class="text-white">=</span>
+                            <input type="number" id="input-ans" class="w-16 h-12 bg-slate-700 border-b-4 border-slate-500 text-center text-yellow-300 rounded-lg outline-none focus:border-yellow-400 focus:bg-slate-600 transition-colors" min="1" max="9">
+                            <span class="text-base text-slate-400">倍</span>
+                        </div>
+
+                        <button id="btn-submit" class="text-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-10 py-3 rounded-full font-bold shadow-[0_6px_0_#0f766e] active:translate-y-2 active:shadow-none transition-all hover:brightness-110">
+                            🚀 验证基因组
+                        </button>
+                    </div>
+                `;
+                container.innerHTML = html;
+
+                const slider = container.querySelector('#multiplier-slider');
+                const dino = container.querySelector('#grow-dino');
+                const weightDisplay = container.querySelector('#current-weight');
+                const multiDisplay = container.querySelector('#current-multi');
+                const inputAns = container.querySelector('#input-ans');
+                const btnSubmit = container.querySelector('#btn-submit');
+
+                let lastValue = 1;
+
+                slider.oninput = (e) => {
+                    const v = parseInt(e.target.value);
+                    const scaleFactor = 1 + (v - 1) * 0.2;
+                    dino.style.transform = `scale(${scaleFactor})`;
+                    
+                    if(v === multiplier) {
+                        dino.style.filter = 'drop-shadow(0 0 25px rgba(236,72,153,0.8)) hue-rotate(-30deg)';
+                    } else {
+                        dino.style.filter = 'drop-shadow(0 0 15px rgba(74,222,128,0.8))';
+                    }
+
+                    weightDisplay.innerText = baseValue * v;
+                    multiDisplay.innerText = v;
+                    inputAns.value = v;
+
+                    if(v !== lastValue) {
+                        AudioSys.playTick();
+                        lastValue = v;
+                    }
+                };
+
+                btnSubmit.onclick = function() {
+                    const ans = parseInt(inputAns.value);
+                    const isCorrect = (ans === multiplier);
+                    Game.handleAnswer(isCorrect, this);
+                };
+            }
+        };
+
+        // 初始化启动
+        window.onload = () => {
+            Game.init();
+        };
+    </script>
+</body>
+</html>
